@@ -208,12 +208,32 @@ def fetch_provider(client: httpx.Client, provider: str, url: str, keys: dict[str
             md = str((res_list[0] if res_list else {}).get("markdown") or "")
             return {"ok": len(md.strip()) >= 80, "content": md, "latency_s": dt, "error": "" if len(md.strip()) >= 80 else "empty_output"}
 
+        if provider == "parallel_extract":
+            r = client.post(
+                "https://api.parallel.ai/v1/extract",
+                headers={"x-api-key": keys["parallel"], "Content-Type": "application/json"},
+                json={
+                    "urls": [url],
+                    "advanced_settings": {
+                        "full_content": {"max_chars_per_result": MAX_CONTEXT_CHARS},
+                        "fetch_policy": {"max_age_seconds": 600, "timeout_seconds": 25},
+                    },
+                },
+                timeout=35.0,
+            )
+            dt = round(time.time() - t0, 3)
+            if r.status_code != 200:
+                return {"ok": False, "content": "", "latency_s": dt, "error": f"http_{r.status_code}"}
+            res_list = r.json().get("results") or []
+            md = str((res_list[0] if res_list else {}).get("full_content") or "")
+            return {"ok": len(md.strip()) >= 80, "content": md, "latency_s": dt, "error": "" if len(md.strip()) >= 80 else "empty_output"}
+
         if provider == "exa":
             r = client.post(
                 "https://api.exa.ai/contents",
                 headers={"x-api-key": keys["exa"], "Content-Type": "application/json"},
-                json={"urls": [url], "text": True, "maxAgeHours": 0},
-                timeout=30.0,
+                json={"urls": [url], "text": {"maxCharacters": MAX_CONTEXT_CHARS, "verbosity": "full"}, "maxAgeHours": 0, "livecrawlTimeout": 25000},
+                timeout=35.0,
             )
             dt = round(time.time() - t0, 3)
             if r.status_code != 200:
@@ -328,7 +348,7 @@ def main() -> None:
     parser.add_argument(
         "--provider",
         default="expand_markdown",
-        choices=["expand_markdown", "expand_json", "expand_iris_only", "firecrawl", "context_dev", "perplexity_context", "exa", "jina", "custom"],
+        choices=["expand_markdown", "expand_json", "expand_iris_only", "firecrawl", "context_dev", "parallel_extract", "perplexity_context", "exa", "jina", "custom"],
     )
     parser.add_argument("--custom-jsonl", default="", help="JSONL with {id, content} when --provider custom")
     parser.add_argument("--reader-model", default=READER_MODEL)
@@ -357,6 +377,7 @@ def main() -> None:
         "expand": os.environ.get("EXPAND_API_KEY", ""),
         "firecrawl": os.environ.get("FIRECRAWL_API_KEY", ""),
         "context_dev": os.environ.get("CONTEXT_DEV_API_KEY", ""),
+        "parallel": os.environ.get("PARALLEL_API_KEY", ""),
         "perplexity": os.environ.get("PERPLEXITY_API_KEY", ""),
         "exa": os.environ.get("EXA_API_KEY", ""),
     }
