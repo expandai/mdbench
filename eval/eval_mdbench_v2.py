@@ -194,6 +194,20 @@ def fetch_provider(client: httpx.Client, provider: str, url: str, keys: dict[str
             md = str(md_obj.get("data") or "") if isinstance(md_obj, dict) else str(md_obj)
             return {"ok": len(md.strip()) >= 80, "content": md, "latency_s": dt, "error": "" if len(md.strip()) >= 80 else "empty_output"}
 
+        if provider == "perplexity_context":
+            r = client.post(
+                "https://api.perplexity.ai/v1/context",
+                headers={"Authorization": f"Bearer {keys['perplexity']}", "Content-Type": "application/json"},
+                json={"urls": [url], "formats": ["markdown"], "max_age_seconds": 0, "timeout_ms": 27000},
+                timeout=35.0,
+            )
+            dt = round(time.time() - t0, 3)
+            if r.status_code != 200:
+                return {"ok": False, "content": "", "latency_s": dt, "error": f"http_{r.status_code}"}
+            res_list = r.json().get("results") or []
+            md = str((res_list[0] if res_list else {}).get("markdown") or "")
+            return {"ok": len(md.strip()) >= 80, "content": md, "latency_s": dt, "error": "" if len(md.strip()) >= 80 else "empty_output"}
+
         if provider == "exa":
             r = client.post(
                 "https://api.exa.ai/contents",
@@ -314,7 +328,7 @@ def main() -> None:
     parser.add_argument(
         "--provider",
         default="expand_markdown",
-        choices=["expand_markdown", "expand_json", "expand_iris_only", "firecrawl", "context_dev", "exa", "jina", "custom"],
+        choices=["expand_markdown", "expand_json", "expand_iris_only", "firecrawl", "context_dev", "perplexity_context", "exa", "jina", "custom"],
     )
     parser.add_argument("--custom-jsonl", default="", help="JSONL with {id, content} when --provider custom")
     parser.add_argument("--reader-model", default=READER_MODEL)
@@ -343,6 +357,7 @@ def main() -> None:
         "expand": os.environ.get("EXPAND_API_KEY", ""),
         "firecrawl": os.environ.get("FIRECRAWL_API_KEY", ""),
         "context_dev": os.environ.get("CONTEXT_DEV_API_KEY", ""),
+        "perplexity": os.environ.get("PERPLEXITY_API_KEY", ""),
         "exa": os.environ.get("EXA_API_KEY", ""),
     }
 
